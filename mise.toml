@@ -114,7 +114,8 @@ echo "Bumping version to v${sem_version}"
 
 sed -i -e "s/set(lproto_VERSION .*)/set(lproto_VERSION ${sem_version})/g" gen/cpp/CMakeLists.txt
 sed -i -e "0,/^version = \".*\"/s//version = \"${sem_version}\"/" gen/rust/Cargo.toml
-git add gen/cpp/CMakeLists.txt gen/rust/Cargo.toml
+npm --prefix gen/typescript version --no-git-tag-version --allow-same-version "${sem_version}"
+git add gen/cpp/CMakeLists.txt gen/rust/Cargo.toml gen/typescript/package.json gen/typescript/package-lock.json
 git commit -m "feat: bump version to ${sem_version}"
 
 git tag "v${sem_version}"

@@ -6,8 +6,50 @@ on:
       - "v[0-9]+.[0-9]+.[0-9]+"
 
 jobs:
+  release-typescript:
+    name: Publish TypeScript Git tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: gen/typescript/package-lock.json
+
+      - name: Build TypeScript package
+        working-directory: gen/typescript
+        run: |
+          npm ci
+          npm run build
+
+      - name: Create and push TypeScript tag
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="gen/typescript/${GITHUB_REF_NAME}"
+          work_dir="$(mktemp -d)"
+          tarball="$(cd gen/typescript && npm pack --silent --pack-destination "${work_dir}")"
+          tar -xzf "${work_dir}/${tarball}" -C "${work_dir}"
+          cp LICENSE "${work_dir}/package/LICENSE"
+          git -C "${work_dir}/package" init -b release
+          git -C "${work_dir}/package" config user.name "github-actions[bot]"
+          git -C "${work_dir}/package" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C "${work_dir}/package" add -A
+          git -C "${work_dir}/package" commit -m "release(typescript): ${GITHUB_REF_NAME}"
+          git -C "${work_dir}/package" tag "${tag}"
+          git -C "${work_dir}/package" remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git -C "${work_dir}/package" push origin "refs/tags/${tag}"
+
   release:
     name: Publish auto release
+    needs: release-typescript
     runs-on: ubuntu-latest
     permissions:
       contents: write
