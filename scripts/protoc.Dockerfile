@@ -58,3 +58,21 @@ ARG GO_GEN_GRPC_VERSION=1.5.1
 
 RUN go install google.golang.org/protobuf/cmd/protoc-gen-go@v${GO_GEN_PROTOBUF_VERSION} \
     && go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v${GO_GEN_GRPC_VERSION}
+
+
+ARG RUST_VERSION=1.89.0
+ARG RUST_GEN_PROST_VERSION=0.5.0
+ARG RUST_GEN_TONIC_VERSION=0.5.0
+ARG RUST_GEN_PROST_CRATE_VERSION=0.5.0
+
+ENV CARGO_HOME=/usr/local/cargo
+ENV RUSTUP_HOME=/usr/local/rustup
+ENV PATH="/usr/local/cargo/bin:${PATH}"
+
+RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+    | sh -s -- -y --profile minimal --default-toolchain ${RUST_VERSION} \
+    && cargo install --locked \
+        protoc-gen-prost@${RUST_GEN_PROST_VERSION} \
+        protoc-gen-tonic@${RUST_GEN_TONIC_VERSION} \
+        protoc-gen-prost-crate@${RUST_GEN_PROST_CRATE_VERSION} \
+    && rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
