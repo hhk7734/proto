@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.28)
 
-# Do not edit version. It is set by `make release` command.
+# Do not edit version. It is set by `mise run release` command.
 set(lproto_VERSION 0.4.0)
 
 project(

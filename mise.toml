@@ -1,0 +1,122 @@
+[env]
+CONTAINER_TOOL = "{{ get_env(name='CONTAINER_TOOL', default='docker') }}"
+PROTOC_IMAGE = "{{ get_env(name='PROTOC_IMAGE', default='protoc') }}"
+
+[tools]
+go = "1.20.7"
+node = "18.15.0"
+protoc = "24.4"
+
+[tasks.container]
+description = "Run a task in a container"
+usage = '''
+arg "[task]" default="generate" help="Task to run inside the container"
+arg "[args]" var=#true help="Additional arguments for the task"
+'''
+run = '''
+set -eu
+eval "set -- ${usage_args:-}"
+if [ -t 0 ] && [ -t 1 ]; then
+  exec "${CONTAINER_TOOL}" run -it --rm -v "$(pwd):/workdir" -w /workdir "${PROTOC_IMAGE}" mise run "${usage_task}" "$@"
+else
+  exec "${CONTAINER_TOOL}" run --rm -v "$(pwd):/workdir" -w /workdir "${PROTOC_IMAGE}" mise run "${usage_task}" "$@"
+fi
+'''
+
+[tasks.generate]
+alias = "default"
+description = "Generate code for all languages from proto files"
+depends = [
+  "generate:go",
+  "generate:python",
+  "generate:typescript",
+  "generate:rust",
+]
+
+[tasks."generate:go"]
+description = "Generate code for Go from proto files"
+run = '''
+set -eu
+rm -rf gen/go/lproto
+find lproto -name '*.proto' -exec \
+  protoc \
+    --proto_path=. \
+    --go_out=gen/go \
+    --go_opt=paths=source_relative \
+    --go-grpc_out=gen/go \
+    --go-grpc_opt=paths=source_relative \
+    {} \;
+'''
+
+[tasks."generate:python"]
+description = "Generate code for Python from proto files"
+run = '''
+set -eu
+find gen/python -regex '.*_pb2.*\.pyi?$' -delete
+find lproto -name '*.proto' -exec \
+  protoc \
+    --proto_path=. \
+    --pyi_out=gen/python \
+    --python_out=gen/python \
+    --grpc_out=gen/python \
+    --plugin="protoc-gen-grpc=$(command -v grpc_python_plugin)" \
+    {} \;
+'''
+
+[tasks."generate:typescript"]
+description = "Generate code for TypeScript from proto files"
+run = '''
+set -eu
+rm -rf gen/typescript/src
+mkdir -p gen/typescript/src
+find lproto -name '*.proto' -exec \
+  protoc \
+    --proto_path=. \
+    --plugin="$(command -v protoc-gen-ts_proto)" \
+    --ts_proto_out=gen/typescript/src \
+    --ts_proto_opt=esModuleInterop=true \
+    {} \;
+'''
+
+[tasks."generate:rust"]
+description = "Generate code for Rust from proto files"
+run = '''
+set -eu
+rm -rf gen/rust/src/gen
+mkdir -p gen/rust/src/gen
+protoc \
+  --proto_path=. \
+  --prost_out=gen/rust/src/gen \
+  --tonic_out=gen/rust/src/gen \
+  --prost-crate_out=gen/rust/src/gen \
+  --prost-crate_opt=no_features \
+  $(find lproto -name '*.proto' | LC_ALL=C sort)
+'''
+
+[tasks.remove-local-branch]
+description = "Update remote branches and remove local branches"
+run = '''
+set -eu
+git remote update --prune
+git switch --detach origin/main
+git for-each-ref --format '%(refname:short)' refs/heads | xargs -r -t git branch -D
+'''
+
+[tasks.release]
+description = "Set version and create a new tag"
+usage = '''
+arg "<version>" help="Version to release"
+'''
+run = '''
+set -eu
+sem_version="${usage_version#v}"
+echo "Bumping version to v${sem_version}"
+
+sed -i -e "s/set(lproto_VERSION .*)/set(lproto_VERSION ${sem_version})/g" gen/cpp/CMakeLists.txt
+sed -i -e "0,/^version = \".*\"/s//version = \"${sem_version}\"/" gen/rust/Cargo.toml
+git add gen/cpp/CMakeLists.txt gen/rust/Cargo.toml
+git commit -m "feat: bump version to ${sem_version}"
+
+git tag "v${sem_version}"
+git tag "gen/go/v${sem_version}"
+'''
