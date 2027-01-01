@@ -101,22 +101,3 @@ git remote update --prune
 git switch --detach origin/main
 git for-each-ref --format '%(refname:short)' refs/heads | xargs -r -t git branch -D
 '''
-
-[tasks.release]
-description = "Set version and create a new tag"
-usage = '''
-arg "<version>" help="Version to release"
-'''
-run = '''
-set -eu
-sem_version="${usage_version#v}"
-echo "Bumping version to v${sem_version}"
-
-sed -i -e "s/set(lproto_VERSION .*)/set(lproto_VERSION ${sem_version})/g" gen/cpp/CMakeLists.txt
-sed -i -e "0,/^version = \".*\"/s//version = \"${sem_version}\"/" gen/rust/Cargo.toml
-git add gen/cpp/CMakeLists.txt gen/rust/Cargo.toml
-git commit -m "feat: bump version to ${sem_version}"
-
-git tag "v${sem_version}"
-git tag "gen/go/v${sem_version}"
-'''
