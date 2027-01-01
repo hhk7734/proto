@@ -76,3 +76,10 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
         protoc-gen-tonic@${RUST_GEN_TONIC_VERSION} \
         protoc-gen-prost-crate@${RUST_GEN_PROST_CRATE_VERSION} \
     && rm -rf "${CARGO_HOME}/registry" "${CARGO_HOME}/git"
+
+
+ENV MISE_TRUSTED_CONFIG_PATHS=/workdir
+ENV MISE_AUTO_INSTALL=false
+ENV MISE_TASK_RUN_AUTO_INSTALL=false
+
+RUN curl -fsSL https://mise.run | MISE_INSTALL_PATH=/usr/local/bin/mise sh
