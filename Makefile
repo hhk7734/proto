@@ -40,7 +40,7 @@ container: ## Run target in a container. Use target=<target> to specify the targ
 	$(CONTAINER_TOOL) run -it --rm -v $(PWD):/workdir -w /workdir $(PROTOC_IMAGE) make $(target)
 
 .PHONY: generate
-generate: generate-go generate-python generate-typescript ## Generate code for All languages from proto files.
+generate: generate-go generate-python generate-typescript generate-rust ## Generate code for All languages from proto files.
 
 .PHONY: generate-go
 generate-go: ## Generate code for Go from proto files.
@@ -78,6 +78,18 @@ generate-typescript: ## Generate code for TypeScript from proto files.
 		--ts_proto_opt=esModuleInterop=true \
 		{} \;
 
+.PHONY: generate-rust
+generate-rust: ## Generate code for Rust from proto files.
+	rm -rf gen/rust/src/gen
+	mkdir -p gen/rust/src/gen
+	protoc \
+		--proto_path=. \
+		--prost_out=gen/rust/src/gen \
+		--tonic_out=gen/rust/src/gen \
+		--prost-crate_out=gen/rust/src/gen \
+		--prost-crate_opt=no_features \
+		$$(find lproto -name '*.proto' | LC_ALL=C sort)
+
 .PHONY: remove-local-branch
 remove-local-branch: ## Update remote branches and remove local branches.
 	git remote update --prune
@@ -97,7 +109,8 @@ release: ## Set version and create a new tag. Use version=<version> to specify t
 	@echo "Bumping version to v$(sem_version)"
 
 	sed -i -e 's/set(lproto_VERSION .*)/set(lproto_VERSION $(sem_version))/g' gen/cpp/CMakeLists.txt
-	git add gen/cpp/CMakeLists.txt
+	sed -i -e '0,/^version = ".*"/s//version = "$(sem_version)"/' gen/rust/Cargo.toml
+	git add gen/cpp/CMakeLists.txt gen/rust/Cargo.toml
 	git commit -m "feat: bump version to $(sem_version)"
 
 	git tag v$(sem_version)
