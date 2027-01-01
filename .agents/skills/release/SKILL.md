@@ -32,7 +32,7 @@ A stable release also publishes a GitHub Release for `vX.Y.Z` with curated relea
 ## Prepare notes and validate
 
 1. Review all commits, merged PR descriptions, and diffs from the previous stable tag to `origin/main`. Check the commit count so truncated output does not hide changes. Pay special attention to `.proto` schema changes and breaking wire or API changes.
-2. For a stable release, draft the release notes following [release-note-format.md](references/release-note-format.md) and save them to a temporary file outside the repository (for example in `${TMPDIR:-/tmp}`). For an RC, write a concise tag message summarizing changes since the previous candidate or stable baseline.
+2. For a stable release, draft the release notes following [release-note-format.md](references/release-note-format.md) and save them to a temporary file outside the repository (for example in `${TMPDIR:-/tmp}`). Set `tag_message="Release $release_tag"`. For an RC, set `tag_message` to a concise summary of changes since the previous candidate or stable baseline.
 3. Validate the release candidate commit on a clean checkout of `origin/main`:
    - Confirm the working tree is clean and on `main` at `origin/main`.
    - Run `mise fmt --check` and `mise tasks validate` if `mise` is available.
@@ -43,8 +43,8 @@ A stable release also publishes a GitHub Release for `vX.Y.Z` with curated relea
 ## Bump versions and build the TypeScript tag
 
 1. Refresh `origin/main` and remote tags just before writing. Confirm `origin/main` has not moved and that none of `v<ver>`, `gen/go/v<ver>`, or `gen/typescript/v<ver>` exist on `origin`.
-2. Check the version fields in `gen/cpp/CMakeLists.txt`, `gen/rust/Cargo.toml`, and `gen/typescript/package.json` at `origin/main`:
-   - If they do not match the target version, run `.agents/skills/release/scripts/bump-version.sh "$release_tag"`.
+2. Check the version fields in `gen/cpp/CMakeLists.txt`, `gen/rust/Cargo.toml`, and `gen/typescript/package.json` at `origin/main`. For an RC (`vX.Y.Z-rc.N`), `gen/cpp/CMakeLists.txt` holds the numeric base version `X.Y.Z` because CMake `project(... VERSION ...)` rejects pre-release suffixes, while `Cargo.toml`, `package.json`, and `package-lock.json` hold `X.Y.Z-rc.N`.
+   - If the version fields do not match the target version, run `.agents/skills/release/scripts/bump-version.sh "$release_tag"`.
    - Commit the version bump on `main`:
 
      ```sh
@@ -60,7 +60,7 @@ A stable release also publishes a GitHub Release for `vX.Y.Z` with curated relea
    .agents/skills/release/scripts/build-ts-tag.sh "$release_tag" "$release_sha"
    ```
 
-   This script archives `release_sha`, builds `gen/typescript`, packs `dist/`, `package.json`, and `LICENSE` into an orphan commit, creates the local annotated tag `gen/typescript/$release_tag`, and verifies installation and imports in CommonJS, ESM, and TypeScript (`node`, `nodenext`, and `bundler`). Stop if this script fails.
+   This script archives `release_sha`, builds `gen/typescript`, packs `dist/`, `package.json`, and `LICENSE` into an orphan commit, smoke-tests installation and imports in CommonJS, ESM, and TypeScript (`node`, `nodenext`, `nodenext` ESM, and `bundler`), and then creates the local annotated tag `gen/typescript/$release_tag`. Stop if this script fails.
 
 ## Publish and verify
 
@@ -72,11 +72,11 @@ A stable release also publishes a GitHub Release for `vX.Y.Z` with curated relea
    git tag -a "gen/go/$release_tag" -m "Go module $release_tag" "$release_sha"
    ```
 
-3. Push `main` (if a version bump commit was created) and push all three tags explicitly without `--follow-tags`:
+3. Push `main` (if a version bump commit was created) and push all three tags atomically without `--follow-tags`:
 
    ```sh
    git push origin "HEAD:refs/heads/main"
-   git push --no-follow-tags origin \
+   git push --atomic --no-follow-tags origin \
      "refs/tags/$release_tag:refs/tags/$release_tag" \
      "refs/tags/gen/go/$release_tag:refs/tags/gen/go/$release_tag" \
      "refs/tags/gen/typescript/$release_tag:refs/tags/gen/typescript/$release_tag"
@@ -115,9 +115,11 @@ A stable release also publishes a GitHub Release for `vX.Y.Z` with curated relea
 
 Treat published tags as permanent. Never rewrite or force-push a tag that already exists on `origin`; fix mistakes in a new version.
 
-1. Inspect `origin/main`, remote tags (`v<ver>`, `gen/go/v<ver>`, `gen/typescript/v<ver>`), and `gh release view "$release_tag" --repo hhk7734/proto`.
-2. If `v<ver>` is already on `origin`, use its peeled commit (`refs/tags/v<ver>^{}`) as `release_sha`.
-   - Push `gen/go/v<ver>` pointing to `release_sha` if it is missing on `origin`.
-   - Run `build-ts-tag.sh "$release_tag" "$release_sha"` and push `gen/typescript/v<ver>` if it is missing on `origin`.
-   - If the GitHub Release is missing, create and publish it from step 5. If a draft exists, inspect its notes, update if needed, and publish it.
-3. If no tags exist on `origin` yet and `main` moved before pushing, delete unpublished local tags with `git tag -d`, reset or rebase onto `origin/main`, and restart from validation.
+1. Inspect `origin/main`, remote tags (`$release_tag`, `gen/go/$release_tag`, `gen/typescript/$release_tag`), and (for a stable release) `gh release view "$release_tag" --repo hhk7734/proto`.
+2. If any of the release tags already exist on `origin`:
+   - Determine `release_sha` from `refs/tags/$release_tag^{}` (or from `refs/tags/gen/go/$release_tag^{}` if `gen/go/$release_tag` exists without `$release_tag`; if only `gen/typescript/$release_tag` exists, confirm the matching commit on `origin/main` before proceeding).
+   - For `$release_tag` or `gen/go/$release_tag` missing on `origin`: if an unpublished local tag with that name already exists, verify it points to `release_sha` (or delete it with `git tag -d` and recreate it on `release_sha`), then push the missing tag.
+   - If `gen/typescript/$release_tag` is missing on `origin`: delete any stale unpublished local `gen/typescript/$release_tag` tag with `git tag -d "gen/typescript/$release_tag"`, run `.agents/skills/release/scripts/build-ts-tag.sh "$release_tag" "$release_sha"`, and push `refs/tags/gen/typescript/$release_tag`.
+   - For an RC, verify all three remote tags and stop here.
+   - For a stable release, if the GitHub Release is missing, create and publish it from step 5. If a draft exists, inspect its notes, update if needed, and publish it.
+3. If no tags for `$release_tag` exist on `origin` yet and `main` moved before pushing, delete unpublished local tags (`$release_tag`, `gen/go/$release_tag`, `gen/typescript/$release_tag`) with `git tag -d`, reset or rebase onto `origin/main`, and restart from validation.

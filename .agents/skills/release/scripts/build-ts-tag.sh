@@ -6,7 +6,7 @@ fail() {
     exit 1
 }
 
-if [[ $# != 2 || ! $1 =~ ^v([0-9]+\.[0-9]+\.[0-9]+(-rc\.[1-9][0-9]*)?)$ || ! $2 =~ ^[0-9a-f]{40}$ ]]; then
+if [[ $# != 2 || ! $1 =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-rc\.[1-9][0-9]*)?$ || ! $2 =~ ^[0-9a-f]{40}$ ]]; then
     fail "Usage: build-ts-tag.sh <vX.Y.Z|vX.Y.Z-rc.N> <full-source-sha>"
 fi
 
@@ -42,18 +42,19 @@ cp "${work_dir}/src/LICENSE" "${work_dir}/pkg/package/LICENSE"
 git_name="$(git -C "${repo_root}" config user.name || git -C "${repo_root}" show -s --format='%an' "${sha}")"
 git_email="$(git -C "${repo_root}" config user.email || git -C "${repo_root}" show -s --format='%ae' "${sha}")"
 
-git -C "${work_dir}/pkg/package" init -b release >/dev/null
+git -C "${work_dir}/pkg/package" init --quiet -b release
 git -C "${work_dir}/pkg/package" config user.name "${git_name}"
 git -C "${work_dir}/pkg/package" config user.email "${git_email}"
 git -C "${work_dir}/pkg/package" config commit.gpgsign false
 git -C "${work_dir}/pkg/package" config tag.gpgsign false
+git -C "${work_dir}/pkg/package" config tag.forcesignannotated false
 git -C "${work_dir}/pkg/package" add -A
-git -C "${work_dir}/pkg/package" commit -m "release(typescript): ${tag}" >/dev/null
+git -C "${work_dir}/pkg/package" commit --quiet --no-verify -m "release(typescript): ${tag}"
 ts_commit="$(git -C "${work_dir}/pkg/package" rev-parse HEAD)"
 
-git clone --bare "${repo_root}" "${work_dir}/remote.git" >/dev/null 2>&1
+git clone --quiet --bare "${repo_root}" "${work_dir}/remote.git"
 git -C "${work_dir}/pkg/package" tag -a "${ts_tag}" -m "TypeScript package ${tag}" "${ts_commit}"
-git -C "${work_dir}/pkg/package" push "${work_dir}/remote.git" "refs/tags/${ts_tag}" >/dev/null 2>&1
+git -C "${work_dir}/pkg/package" push --quiet "${work_dir}/remote.git" "refs/tags/${ts_tag}"
 
 cat > "${work_dir}/consumer/package.json" <<'EOF'
 {
@@ -97,12 +98,23 @@ void req;
 void GreeterClientImpl;
 EOF
 
+cat > "${work_dir}/consumer/check-esm.mts" <<'EOF'
+import { ErrorV1 } from "lproto/event/error_v1";
+import { RequestV1 } from "lproto/event/long_running_task/request_v1.js";
+
+const err: ErrorV1 = ErrorV1.create({ code: 1, message: "err" });
+const req: RequestV1 = RequestV1.create({ id: "1" });
+void err;
+void req;
+EOF
+
 tsc_bin="${work_dir}/src/gen/typescript/node_modules/.bin/tsc"
 "${tsc_bin}" --noEmit --strict --target es2020 --esModuleInterop --module commonjs --moduleResolution node "${work_dir}/consumer/check.ts"
 "${tsc_bin}" --noEmit --strict --target es2020 --esModuleInterop --module nodenext --moduleResolution nodenext "${work_dir}/consumer/check.ts"
+"${tsc_bin}" --noEmit --strict --target es2020 --esModuleInterop --module nodenext --moduleResolution nodenext "${work_dir}/consumer/check-esm.mts"
 "${tsc_bin}" --noEmit --strict --target es2020 --esModuleInterop --module esnext --moduleResolution bundler "${work_dir}/consumer/check.ts"
 
-git -C "${repo_root}" fetch --no-tags "${work_dir}/pkg/package" release >/dev/null 2>&1
+git -C "${repo_root}" fetch --quiet --no-tags "${work_dir}/pkg/package" release
 git -C "${repo_root}" tag -a "${ts_tag}" -m "TypeScript package ${tag}" "${ts_commit}"
 tag_object="$(git -C "${repo_root}" rev-parse --verify "refs/tags/${ts_tag}^{tag}")"
 
